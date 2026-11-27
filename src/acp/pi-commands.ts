@@ -6,6 +6,20 @@ export type PiRpcCommandInfo = {
   source?: unknown
   location?: unknown
   path?: unknown
+  sourceInfo?: { path?: unknown } | null
+}
+
+/**
+ * Where pi got a command from, carried in the ACP command's `_meta.pi` so a
+ * client can tell prompt templates from skills and extension commands and
+ * read a template's file itself.
+ */
+export type PiCommandMeta = { source: string; path?: string }
+
+function commandMeta(c: PiRpcCommandInfo, source: string): { pi: PiCommandMeta } | undefined {
+  if (!source) return undefined
+  const path = typeof c.sourceInfo?.path === 'string' ? c.sourceInfo.path : typeof c.path === 'string' ? c.path : ''
+  return { pi: path ? { source, path } : { source } }
 }
 
 function describeFallback(c: PiRpcCommandInfo): string {
@@ -49,9 +63,11 @@ export function toAvailableCommandsFromPiGetCommands(
 
     const desc = typeof c?.description === 'string' ? c.description.trim() : ''
 
+    const meta = commandMeta(c, source)
     out.push({
       name,
-      description: desc || describeFallback(c)
+      description: desc || describeFallback(c),
+      ...(meta && { _meta: meta })
     })
   }
 
