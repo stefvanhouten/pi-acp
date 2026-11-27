@@ -33,14 +33,30 @@ export function parsePiCommands(data: unknown): PiCommand[] {
   return out
 }
 
+/**
+ * Where pi got a command from, carried in the ACP command's `_meta.pi` so a
+ * client can tell prompt templates from skills and extension commands and
+ * read a template's file itself.
+ */
+export type PiCommandMeta = { source: string; path?: string }
+
+function commandMeta(c: PiCommand): { pi: PiCommandMeta } | undefined {
+  if (!c.source) return undefined
+  return { pi: c.path ? { source: c.source, path: c.path } : { source: c.source } }
+}
+
 export function toAvailableCommands(commands: PiCommand[], opts: { enableSkillCommands: boolean }): AvailableCommand[] {
   return commands
     .filter(c => opts.enableSkillCommands || c.source !== 'skill')
-    .map(c => ({
-      name: c.name,
-      description: c.description || `(${c.source || 'command'})`,
-      // pi doesn't report which commands take arguments. Without an input, Zed sends the command
-      // as soon as it is picked, leaving no chance to type any.
-      input: { hint: 'optional arguments' }
-    }))
+    .map(c => {
+      const meta = commandMeta(c)
+      return {
+        name: c.name,
+        description: c.description || `(${c.source || 'command'})`,
+        // pi doesn't report which commands take arguments. Without an input, Zed sends the command
+        // as soon as it is picked, leaving no chance to type any.
+        input: { hint: 'optional arguments' },
+        ...(meta && { _meta: meta })
+      }
+    })
 }
