@@ -1614,9 +1614,11 @@ function buildStartupInfo(opts: {
   for (const settingsPath of settingsPaths) {
     try {
       const settings = JSON.parse(readFileSync(settingsPath, 'utf-8')) as any
-      const pkgs: string[] = Array.isArray(settings?.packages) ? settings.packages : []
+      // Entries are a source string or an object `{ source, ... }` filtering its resources.
+      const pkgs: unknown[] = Array.isArray(settings?.packages) ? settings.packages : []
       for (const pkg of pkgs) {
-        const s = String(pkg)
+        const s = typeof pkg === 'string' ? pkg : typeof (pkg as any)?.source === 'string' ? (pkg as any).source : ''
+        if (!s) continue
         if (s.startsWith('npm:')) {
           extItems.push(`${s}\n  - index.ts`)
         } else {
