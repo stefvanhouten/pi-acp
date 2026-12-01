@@ -27,6 +27,7 @@ export class FakePiRpcProcess {
 
   // spies
   readonly prompts: Array<{ message: string; attachments: unknown[] }> = []
+  readonly steers: Array<{ message: string; images: unknown[] }> = []
   readonly extensionUiResponses: unknown[] = []
   abortCount = 0
   getSessionStatsCount = 0
@@ -52,6 +53,11 @@ export class FakePiRpcProcess {
   async prompt(message: string, attachments: unknown[] = []): Promise<'started' | 'queued' | 'handled' | undefined> {
     this.prompts.push({ message, attachments })
     return this.promptDisposition
+  }
+
+  async steer(message: string, images: unknown[] = []): Promise<'queued' | 'handled' | undefined> {
+    this.steers.push({ message, images })
+    return 'queued'
   }
 
   async abort(): Promise<void> {

@@ -45,6 +45,12 @@ type SessionCreateParams = {
 
 export type StopReason = 'end_turn' | 'cancelled' | 'error'
 
+/**
+ * What `_session/steering` did with a prompt, using the outcomes the Claude
+ * and Codex ACP adapters answer with.
+ */
+export type SteeringOutcome = 'injected' | 'startedNewTurn' | 'promptRequired'
+
 type PendingTurn = {
   title?: string
   resolve: (reason: StopReason) => void
@@ -401,6 +407,30 @@ export class PiAcpSession {
     })
 
     return turnPromise
+  }
+
+  /**
+   * Steer a prompt into the turn that is running, rather than queueing it.
+   *
+   * pi delivers it after the current assistant turn finishes its tool calls,
+   * before the next LLM call, so it joins the running ACP `session/prompt`
+   * turn and needs no tracking of its own.
+   *
+   * With no turn running there is nothing to join.  When `idleBehavior` is
+   * `"promptRequired"` the prompt is left for the client to submit normally;
+   * otherwise it starts a turn the client did not ask for.
+   */
+  async steer(message: string, images: unknown[] = [], opts: { idleBehavior?: string } = {}): Promise<SteeringOutcome> {
+    if (!this.pendingTurn) {
+      if (opts.idleBehavior === 'promptRequired') return 'promptRequired'
+      void this.prompt(message, images)
+      return 'startedNewTurn'
+    }
+
+    // pi RPC mode disables file slash command expansion, so we do it here.
+    // pi itself expands skills and prompt templates in a steer.
+    await this.proc.steer(expandSlashCommand(message, this.fileCommands), images)
+    return 'injected'
   }
 
   async cancel(): Promise<void> {

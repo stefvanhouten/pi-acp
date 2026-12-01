@@ -23,7 +23,7 @@ import {
 } from '@agentclientprotocol/sdk/unstable'
 import { getAuthMethods } from './auth.js'
 import type { ClientConn } from './client-conn.js'
-import { SessionManager, type PiAcpSession } from './session.js'
+import { SessionManager, type PiAcpSession, type SteeringOutcome } from './session.js'
 import { SessionStore } from './session-store.js'
 import { PiRpcProcess } from '../pi-rpc/process.js'
 import { listPiSessions, findPiSession, readPiSessionTitle } from './pi-sessions.js'
@@ -118,6 +118,13 @@ function mergeCommands(a: AvailableCommand[], b: AvailableCommand[]): AvailableC
 import { fileURLToPath } from 'node:url'
 
 const pkg = readNearestPackageJson(import.meta.url)
+
+/** Params of the `_session/steering` extension request (see `app.ts`). */
+export type SteeringRequest = {
+  sessionId: string
+  prompt: unknown[]
+  _meta?: { steering?: { idleBehavior?: string } } | null
+}
 
 export class PiAcpAgent {
   private readonly conn: ClientConn
@@ -267,8 +274,24 @@ export class PiAcpAgent {
           list: {},
           delete: {}
         }
-      }
+      },
+      // Steering is an ACP extension (`_session/steering`), not part of the spec;
+      // agents advertise it here, as the Claude and Codex adapters do.
+      _meta: { steering: { supported: true } }
     }
+  }
+
+  /**
+   * `_session/steering`: hand a prompt to the turn already running, so pi
+   * picks it up before its next LLM call instead of after the turn ends.
+   */
+  async steer(params: SteeringRequest): Promise<{ outcome: SteeringOutcome }> {
+    const session = await this.restoreSession(params.sessionId)
+    const { message, images } = promptToPiMessage(params.prompt as PromptRequest['prompt'])
+    const outcome = await session.steer(message, images, {
+      idleBehavior: params._meta?.steering?.idleBehavior
+    })
+    return { outcome }
   }
 
   async newSession(params: NewSessionRequest) {

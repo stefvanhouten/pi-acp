@@ -30,6 +30,7 @@ function stripAnsi(s: string): string {
 
 type PiRpcCommand =
   | { type: 'prompt'; id?: string; message: string; images?: unknown[] }
+  | { type: 'steer'; id?: string; message: string; images?: unknown[] }
   | { type: 'abort'; id?: string }
   | { type: 'get_state'; id?: string }
   // Model
@@ -267,6 +268,18 @@ export class PiRpcProcess {
   async prompt(message: string, images: unknown[] = []): Promise<PiPromptDisposition | undefined> {
     const res = await this.request({ type: 'prompt', message, images })
     if (!res.success) throw new Error(`pi prompt failed: ${res.error ?? JSON.stringify(res.data)}`)
+    const disposition = (res.data as { disposition?: unknown } | undefined)?.disposition
+    return typeof disposition === 'string' ? (disposition as PiPromptDisposition) : undefined
+  }
+
+  /**
+   * Steer a message into the running agent loop.  pi delivers it after the
+   * current assistant turn finishes its tool calls, before the next LLM call.
+   * Resolves with `"queued"`, or `"handled"` when an input handler consumed it.
+   */
+  async steer(message: string, images: unknown[] = []): Promise<PiPromptDisposition | undefined> {
+    const res = await this.request({ type: 'steer', message, images })
+    if (!res.success) throw new Error(`pi steer failed: ${res.error ?? JSON.stringify(res.data)}`)
     const disposition = (res.data as { disposition?: unknown } | undefined)?.disposition
     return typeof disposition === 'string' ? (disposition as PiPromptDisposition) : undefined
   }

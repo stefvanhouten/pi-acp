@@ -30,6 +30,35 @@ test('app: initialize advertises session list/delete and agent info', async () =
   assert.equal(res.agentInfo?.name, 'pi-acp')
   assert.equal(res.agentCapabilities?.loadSession, true)
   assert.deepEqual(res.agentCapabilities?.sessionCapabilities, { list: {}, delete: {} })
+  assert.equal((res as any)._meta?.steering?.supported, true)
+})
+
+test('app: _session/steering is routed to the session', async () => {
+  const err: any = await withAgent(async ctx => {
+    await ctx.request(methods.agent.initialize, { protocolVersion: PROTOCOL_VERSION, clientCapabilities: {} })
+    return ctx
+      .request('_session/steering', {
+        sessionId: 'no-such-session',
+        prompt: [{ type: 'text', text: 'hi' }],
+        _meta: { steering: { idleBehavior: 'promptRequired' } }
+      })
+      .then(
+        () => assert.fail('expected the request to fail'),
+        e => e
+      )
+  })
+
+  // Reaching the agent's session lookup proves routing and param parsing.
+  assert.match(JSON.stringify(err.data ?? err.message), /Unknown sessionId: no-such-session/)
+})
+
+test('app: _session/steering rejects malformed params', async () => {
+  const code = await withAgent(async ctx => {
+    await ctx.request(methods.agent.initialize, { protocolVersion: PROTOCOL_VERSION, clientCapabilities: {} })
+    return errorCode(ctx.request('_session/steering', { sessionId: 's1' }))
+  })
+
+  assert.equal(code, -32602)
 })
 
 test('app: session/set_model is routed although the schema dropped it', async () => {

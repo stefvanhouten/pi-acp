@@ -7,6 +7,18 @@ import { clientConn } from './client-conn.js'
 const SET_SESSION_MODEL = 'session/set_model'
 const setSessionModelParams = z.object({ sessionId: z.string(), modelId: z.string() })
 
+// ACP extension, as implemented by the Claude and Codex adapters and used by
+// agent-shell: steer a prompt into the running turn.
+const SESSION_STEERING = '_session/steering'
+const sessionSteeringParams = z.object({
+  sessionId: z.string(),
+  prompt: z.array(z.record(z.string(), z.unknown())),
+  _meta: z
+    .object({ steering: z.object({ idleBehavior: z.string().optional() }).passthrough().optional() })
+    .passthrough()
+    .nullish()
+})
+
 export type PiAcpApp = {
   app: AgentApp
   dispose(): void
@@ -38,6 +50,7 @@ export function createPiAcpApp(): PiAcpApp {
       await current().unstable_setSessionModel(ctx.params)
       return {}
     })
+    .onRequest(SESSION_STEERING, sessionSteeringParams, ctx => current().steer(ctx.params))
     .onNotification(methods.agent.session.cancel, ctx => current().cancel(ctx.params))
 
   return { app, dispose: () => pi?.dispose() }
