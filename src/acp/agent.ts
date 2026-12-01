@@ -247,6 +247,8 @@ export class PiAcpAgent {
     // We currently only support ACP protocol version 1.
     const supportedVersion = 1
     const requested = params.protocolVersion
+    // Sessions consult these, e.g. whether pi's text-input dialogs can become elicitations.
+    this.conn.capabilities = params.clientCapabilities ?? null
 
     return {
       protocolVersion: requested === supportedVersion ? requested : supportedVersion,

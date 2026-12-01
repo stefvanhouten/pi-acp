@@ -241,7 +241,7 @@ test('PiAcpSession: sends cancelled response when ACP confirm is cancelled', asy
   assert.deepEqual(proc.extensionUiResponses, [{ id: 'ui-5', cancelled: true }])
 })
 
-test('PiAcpSession: cancels unsupported input and editor extension UI requests with visible fallback', async () => {
+test('PiAcpSession: cancels input and editor extension UI requests with visible fallback when the client lacks form elicitation', async () => {
   const conn = new FakeAgentSideConnection()
   const proc = new FakePiRpcProcess()
 
@@ -266,6 +266,117 @@ test('PiAcpSession: cancels unsupported input and editor extension UI requests w
   assert.equal(conn.updates.length, 2)
   assert.match((conn.updates[0]!.update as any).content.text, /input UI request is not supported/)
   assert.match((conn.updates[1]!.update as any).content.text, /editor UI request is not supported/)
+})
+
+function newSession(conn: FakeAgentSideConnection, proc: FakePiRpcProcess) {
+  return new PiAcpSession({
+    sessionId: 's1',
+    cwd: process.cwd(),
+    mcpServers: [],
+    proc: proc as any,
+    conn: asAgentConn(conn),
+    fileCommands: []
+  })
+}
+
+test('PiAcpSession: asks for an extension input as a form elicitation when the client supports it', async () => {
+  const conn = new FakeAgentSideConnection()
+  conn.capabilities = { elicitation: { form: {} } }
+  conn.nextElicitationResponse = { action: 'accept', content: { value: 'hunter2' } }
+  const proc = new FakePiRpcProcess()
+  newSession(conn, proc)
+
+  proc.emit({ type: 'extension_ui_request', id: 'ui-6', method: 'input', title: 'API key', placeholder: 'sk-…' })
+  await new Promise(r => setTimeout(r, 0))
+
+  assert.deepEqual(conn.elicitationRequests, [
+    {
+      sessionId: 's1',
+      mode: 'form',
+      message: 'API key',
+      requestedSchema: {
+        type: 'object',
+        properties: {
+          value: { type: 'string', title: 'Value', description: 'sk-…', _meta: { piAcp: { multiline: false } } }
+        }
+      },
+      _meta: { piAcp: { extensionUi: { id: 'ui-6', method: 'input' } } }
+    }
+  ])
+  assert.deepEqual(proc.extensionUiResponses, [{ id: 'ui-6', value: 'hunter2' }])
+  assert.equal(conn.updates.length, 0)
+})
+
+test('PiAcpSession: asks for an extension editor as a multiline field prefilled with its text', async () => {
+  const conn = new FakeAgentSideConnection()
+  conn.capabilities = { elicitation: { form: {} } }
+  conn.nextElicitationResponse = { action: 'accept', content: { text: 'a\nb' } }
+  const proc = new FakePiRpcProcess()
+  newSession(conn, proc)
+
+  proc.emit({ type: 'extension_ui_request', id: 'ui-7', method: 'editor', title: 'Edit', prefill: 'a' })
+  await new Promise(r => setTimeout(r, 0))
+
+  const schema = (conn.elicitationRequests[0] as any).requestedSchema
+  assert.deepEqual(schema.properties, {
+    text: { type: 'string', title: 'Text', default: 'a', _meta: { piAcp: { multiline: true } } }
+  })
+  assert.deepEqual(proc.extensionUiResponses, [{ id: 'ui-7', value: 'a\nb' }])
+})
+
+test('PiAcpSession: answers an accepted but empty text form with an empty value', async () => {
+  const conn = new FakeAgentSideConnection()
+  conn.capabilities = { elicitation: { form: {} } }
+  conn.nextElicitationResponse = { action: 'accept', content: {} }
+  const proc = new FakePiRpcProcess()
+  newSession(conn, proc)
+
+  proc.emit({ type: 'extension_ui_request', id: 'ui-8', method: 'input', title: 'Name' })
+  await new Promise(r => setTimeout(r, 0))
+
+  assert.deepEqual(proc.extensionUiResponses, [{ id: 'ui-8', value: '' }])
+})
+
+test('PiAcpSession: cancels the extension text dialog when the form is declined, cancelled or fails', async () => {
+  const conn = new FakeAgentSideConnection()
+  conn.capabilities = { elicitation: { form: {} } }
+  const proc = new FakePiRpcProcess()
+  newSession(conn, proc)
+
+  conn.nextElicitationResponse = { action: 'decline' }
+  proc.emit({ type: 'extension_ui_request', id: 'd', method: 'input', title: 'x' })
+  await new Promise(r => setTimeout(r, 0))
+  conn.nextElicitationResponse = { action: 'cancel' }
+  proc.emit({ type: 'extension_ui_request', id: 'c', method: 'editor', title: 'x' })
+  await new Promise(r => setTimeout(r, 0))
+  conn.createElicitation = async () => {
+    throw new Error('Method not found')
+  }
+  proc.emit({ type: 'extension_ui_request', id: 'f', method: 'input', title: 'x' })
+  await new Promise(r => setTimeout(r, 0))
+
+  assert.deepEqual(proc.extensionUiResponses, [
+    { id: 'd', cancelled: true },
+    { id: 'c', cancelled: true },
+    { id: 'f', cancelled: true }
+  ])
+})
+
+test('PiAcpSession: forwards extension setStatus as a _pi/status notification', async () => {
+  const conn = new FakeAgentSideConnection()
+  const proc = new FakePiRpcProcess()
+  newSession(conn, proc)
+
+  proc.emit({ type: 'extension_ui_request', id: 'st1', method: 'setStatus', statusKey: 'mcp', statusText: 'MCP: 2/3' })
+  proc.emit({ type: 'extension_ui_request', id: 'st2', method: 'setStatus', statusKey: 'mcp' })
+  await new Promise(r => setTimeout(r, 0))
+
+  assert.deepEqual(conn.extNotifications, [
+    { method: '_pi/status', params: { sessionId: 's1', key: 'mcp', text: 'MCP: 2/3' } },
+    { method: '_pi/status', params: { sessionId: 's1', key: 'mcp', text: null } }
+  ])
+  // Fire-and-forget: pi waits for no response.
+  assert.deepEqual(proc.extensionUiResponses, [])
 })
 
 test('PiAcpSession: emits agent_message_chunk for auto_retry_start with attempt/maxAttempts and rounded delay', async () => {

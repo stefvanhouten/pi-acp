@@ -10,6 +10,20 @@ export class FakeAgentSideConnection {
     outcome: { outcome: 'selected', optionId: 'allow' }
   }
 
+  capabilities: ClientConn['capabilities'] = null
+  readonly elicitationRequests: unknown[] = []
+  nextElicitationResponse: unknown = { action: 'cancel' }
+  readonly extNotifications: Array<{ method: string; params: Record<string, unknown> }> = []
+
+  async createElicitation(params: unknown): Promise<any> {
+    this.elicitationRequests.push(params)
+    return this.nextElicitationResponse
+  }
+
+  async extNotification(method: string, params: Record<string, unknown>): Promise<void> {
+    this.extNotifications.push({ method, params })
+  }
+
   async sessionUpdate(msg: SessionUpdateMsg): Promise<void> {
     this.updates.push(msg)
   }
