@@ -194,9 +194,10 @@ Other built-in commands:
 - **Tools** an extension registers show as tool calls, like pi's own tools.
 - **Messages** an extension sends with `display: true` (for example a stop hook at `agent_before_settle` sending the agent back) appear in the chat as a completed tool call of kind `other`, titled after its `customType`, live, at session start and when a session is loaded. `details.acp` (`{ title?, status?: 'completed' | 'failed' }`) overrides the title and status. `ctx.ui.notify` messages and extension errors appear in the chat as text.
 - **Custom entries** (`pi.appendEntry`) whose `data.acp` has a `text` (`{ title?, status?, text }`) are shown the same way while the session runs. They never reach the model, so they suit status like "check passed"; pi does not replay custom entries on load.
-- **Dialogs**: `ctx.ui.select` and `ctx.ui.confirm` open a permission-style prompt. `ctx.ui.input` and `ctx.ui.editor` are not supported yet and are cancelled with a message in the chat.
+- **Dialogs**: `ctx.ui.select` and `ctx.ui.confirm` open a permission-style prompt. `ctx.ui.input` and `ctx.ui.editor` become a form elicitation with one string field (`value` for input, `text` for editor, prefilled with the editor's text) when the client advertises `elicitation.form`; otherwise they are cancelled with a message in the chat.
+- **Status**: `ctx.ui.setStatus` is sent as a `_pi/status` extension notification (`{ sessionId, key, text }`; a null `text` clears the key).
 - **Custom UI** (`ctx.ui.custom`, e.g. an interactive picker) is terminal-only: pi's RPC mode returns nothing, so the extension sees it as cancelled. Pass arguments instead when the command accepts them, e.g. `/review uncommitted` rather than `/review`.
-- **Status line, widgets, header, footer, terminal title and editor text** are ignored.
+- **Widgets, header, footer, terminal title and editor text** are ignored.
 - **Runs an extension starts itself** (e.g. `pi.sendUserMessage`) stream into the chat, and prompts you send meanwhile wait for them.
 - **Session switches**: after a command that starts, forks or switches sessions (`ctx.newSession`, `ctx.fork`, `ctx.switchSession`), the open thread keeps talking to the session pi moved to. Reloading the thread shows the original conversation again; the new one appears in the session history. Likewise, after `ctx.navigateTree` (moving to another branch of the conversation), the thread shows everything so far, but a reload shows only the current branch.
 

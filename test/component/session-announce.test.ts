@@ -92,6 +92,27 @@ test('PiAcpSession: an extension dialog waits until the client knows the session
   assert.equal(conn.permissionRequests.length, 1)
 })
 
+test('PiAcpSession: an extension text dialog waits until the client knows the session', async () => {
+  const conn = new FakeAgentSideConnection()
+  conn.capabilities = { elicitation: { form: {} } }
+  const proc = new FakePiRpcProcess()
+  const session = new PiAcpSession({
+    sessionId: 's1',
+    cwd: process.cwd(),
+    mcpServers: [],
+    proc: proc as unknown as PiRpcProcess,
+    conn: asAgentConn(conn),
+    announced: false
+  })
+  proc.emit({ type: 'extension_ui_request', id: 'd1', method: 'input', title: 'Name?' })
+  await new Promise(resolve => setImmediate(resolve))
+  assert.equal(conn.elicitationRequests.length, 0)
+
+  session.announce()
+  await new Promise(resolve => setImmediate(resolve))
+  assert.equal(conn.elicitationRequests.length, 1)
+})
+
 test('PiAcpSession: an extension notification keeps its place among the output that follows it', async () => {
   const conn = new FakeAgentSideConnection()
   const proc = new FakePiRpcProcess()

@@ -1,5 +1,6 @@
 import type {
   ContentBlock,
+  CreateElicitationResponse,
   McpServer,
   PermissionOption,
   SessionUpdate,
@@ -75,6 +76,8 @@ const CONFIRM_PERMISSION_OPTIONS: PermissionOption[] = [
 ]
 const EXTENSION_UI_RAW_INPUT_KEYS = ['title', 'message', 'options', 'placeholder', 'prefill'] as const
 const CHOICE_OPTION_PREFIX = 'choice-'
+/** ACP extension notification carrying pi's `ctx.ui.setStatus` (text null clears the key). */
+const PI_STATUS_NOTIFICATION = '_pi/status'
 
 /**
  * Map pi's `stats.contextUsage` to an ACP `usage_update`. Returns null whenever pi
@@ -1480,7 +1483,8 @@ export class PiAcpSession {
     }
     // A dialog for a session the client doesn't know yet would be rejected. Other requests only emit
     // updates, which are held until then in pi's order.
-    if ((method === 'select' || method === 'confirm') && !this.announced) {
+    const textDialog = (method === 'input' || method === 'editor') && Boolean(this.conn.capabilities?.elicitation?.form)
+    if ((method === 'select' || method === 'confirm' || textDialog) && !this.announced) {
       await this.announcedSignal.promise
       if (this.disposed || this.terminalError) return
     }
@@ -1492,6 +1496,24 @@ export class PiAcpSession {
 
     if (method === 'confirm') {
       await this.withToolCallsHeldForDialog(() => this.handleExtensionConfirm(ev, id))
+      return
+    }
+
+    if (textDialog && (method === 'input' || method === 'editor')) {
+      await this.withToolCallsHeldForDialog(() => this.handleExtensionTextInput(ev, id, method))
+      return
+    }
+
+    if (method === 'setStatus') {
+      // Fire-and-forget: pi expects no response.
+      const key = stringProp(ev, 'statusKey')
+      if (key) {
+        await this.conn.extNotification(PI_STATUS_NOTIFICATION, {
+          sessionId: this.sessionId,
+          key,
+          text: stringProp(ev, 'statusText') ?? null
+        })
+      }
       return
     }
 
@@ -1544,6 +1566,57 @@ export class PiAcpSession {
     const value = index === null ? null : (options.at(index) ?? null)
     await this.proc.sendExtensionUiResponse(value === null ? { id, cancelled: true } : { id, value })
     return index !== null && permissionOptions[index]?.kind === 'allow_once'
+  }
+
+  /**
+   * Ask for pi's `input` (one line) or `editor` (multi-line) dialog as an ACP form
+   * elicitation holding a single string field: `value` for input, `text` for editor,
+   * so a client can tell which editing experience fits. The editor's prefill becomes
+   * the field's default; the input's placeholder its description.
+   * Returns whether the user answered.
+   */
+  private async handleExtensionTextInput(ev: PiRpcEvent, id: string, method: 'input' | 'editor'): Promise<boolean> {
+    const title = stringProp(ev, 'title') ?? `Pi ${method}`
+    const field = method === 'editor' ? 'text' : 'value'
+    const placeholder = stringProp(ev, 'placeholder')
+    const prefill = stringProp(ev, 'prefill')
+
+    let response: CreateElicitationResponse
+    try {
+      response = await this.conn.createElicitation({
+        sessionId: this.sessionId,
+        mode: 'form',
+        message: title,
+        requestedSchema: {
+          type: 'object',
+          properties: {
+            [field]: {
+              type: 'string',
+              title: method === 'editor' ? 'Text' : 'Value',
+              ...(placeholder ? { description: placeholder } : {}),
+              ...(typeof prefill === 'string' ? { default: prefill } : {}),
+              _meta: { piAcp: { multiline: method === 'editor' } }
+            }
+          }
+        },
+        _meta: { piAcp: { extensionUi: { id, method } } }
+      })
+    } catch {
+      await this.proc.sendExtensionUiResponse({ id, cancelled: true })
+      return false
+    }
+
+    const content =
+      response.action === 'accept' ? (response as { content?: Record<string, unknown> | null }).content : null
+    const value = content?.[field]
+    // An accepted form with the field left empty is an empty answer, not a cancel.
+    if (response.action === 'accept') {
+      await this.proc.sendExtensionUiResponse({ id, value: typeof value === 'string' ? value : '' })
+      return true
+    }
+
+    await this.proc.sendExtensionUiResponse({ id, cancelled: true })
+    return false
   }
 
   private async handleExtensionConfirm(ev: PiRpcEvent, id: string): Promise<boolean> {
