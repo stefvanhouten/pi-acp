@@ -29,11 +29,8 @@ import { SessionManager, toToolCallLocations, toToolKind, type PiAcpSession } fr
 import { SessionStore } from './session-store.js'
 import { PiRpcProcess } from '../pi-rpc/process.js'
 import { listPiSessions, findPiSession, readPiSessionTitle } from './pi-sessions.js'
-import {
-  displayedCustomMessageText,
-  normalizePiAssistantText,
-  normalizePiMessageText
-} from './translate/pi-messages.js'
+import { normalizePiAssistantText, normalizePiMessageText } from './translate/pi-messages.js'
+import { extensionBlockForMessage, extensionBlockUpdates } from './translate/extension-messages.js'
 import { toolResultToText } from './translate/pi-tools.js'
 import {
   bashCommand,
@@ -1072,7 +1069,7 @@ export class PiAcpAgent {
       // message's toolCall block with the same id. Keep them so replayed tool calls show what ran.
       const toolInputs = new Map<string, unknown>()
 
-      for (const m of messages) {
+      for (const [index, m] of messages.entries()) {
         const role = String(m?.role ?? '')
 
         if (role === 'user') {
@@ -1088,12 +1085,9 @@ export class PiAcpAgent {
           }
         }
 
-        const customText = displayedCustomMessageText(m)
-        if (customText) {
-          await this.conn.sessionUpdate({
-            sessionId: session.sessionId,
-            update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: customText } }
-          })
+        const block = extensionBlockForMessage(m, `replay-${index}`)
+        for (const update of block ? extensionBlockUpdates(block) : []) {
+          await this.conn.sessionUpdate({ sessionId: session.sessionId, update })
         }
 
         if (role === 'assistant') {

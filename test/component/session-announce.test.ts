@@ -4,6 +4,21 @@ import { PiAcpSession } from '../../src/acp/session.js'
 import type { PiRpcProcess } from '../../src/pi-rpc/process.js'
 import { FakeAgentSideConnection, FakePiRpcProcess, asAgentConn } from '../helpers/fakes.js'
 
+/** Agent text and the bodies of extension message blocks, in order. */
+function shown(conn: FakeAgentSideConnection): string[] {
+  return conn.updates.flatMap(({ update }) => {
+    if (update.sessionUpdate === 'agent_message_chunk' && update.content.type === 'text') {
+      return [update.content.text.trim()]
+    }
+    if (update.sessionUpdate === 'tool_call_update' && update.toolCallId.startsWith('pi-extension-')) {
+      return (update.content ?? []).flatMap(c =>
+        c.type === 'content' && c.content.type === 'text' ? [c.content.text] : []
+      )
+    }
+    return []
+  })
+}
+
 test('PiAcpSession: holds output until the client knows the session, then sends startup info first', async () => {
   const conn = new FakeAgentSideConnection()
   const proc = new FakePiRpcProcess()
@@ -24,9 +39,7 @@ test('PiAcpSession: holds output until the client knows the session, then sends 
   session.announce()
   session.announce()
   await new Promise(resolve => setImmediate(resolve))
-  const texts = conn.updates.flatMap(({ update }) =>
-    update.sessionUpdate === 'agent_message_chunk' && update.content.type === 'text' ? [update.content.text.trim()] : []
-  )
+  const texts = shown(conn)
   assert.deepEqual(texts, ['pi v1', 'welcome'])
 })
 
@@ -55,9 +68,7 @@ test('PiAcpSession: held extension messages the replayed history showed are not 
   proc.emit({ type: 'message_end', message: custom('after the history read', 300) })
   session.announce([custom('welcome', 50), { role: 'user', content: 'hi' }, custom('welcome', 101)])
   await new Promise(resolve => setImmediate(resolve))
-  const texts = conn.updates.flatMap(({ update }) =>
-    update.sessionUpdate === 'agent_message_chunk' && update.content.type === 'text' ? [update.content.text.trim()] : []
-  )
+  const texts = shown(conn)
   assert.deepEqual(texts, ['Extension "/ext/a.ts" error: boom', 'welcome', 'after the history read'])
 })
 
@@ -120,9 +131,7 @@ test('PiAcpSession: a notification sent while the session starts keeps its place
   await new Promise(resolve => setImmediate(resolve))
   session.announce()
   await new Promise(resolve => setImmediate(resolve))
-  const texts = conn.updates.flatMap(({ update }) =>
-    update.sessionUpdate === 'agent_message_chunk' && update.content.type === 'text' ? [update.content.text.trim()] : []
-  )
+  const texts = shown(conn)
   assert.deepEqual(texts, ['Indexing', 'Ready'])
 })
 

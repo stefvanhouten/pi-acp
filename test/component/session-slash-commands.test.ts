@@ -33,7 +33,7 @@ test('PiAcpSession: sends slash commands to pi unexpanded, since pi expands them
   )
 })
 
-test('PiAcpSession: shows custom messages an extension asks pi to display', async () => {
+test('PiAcpSession: shows custom messages an extension asks pi to display as blocks', async () => {
   const { conn, proc } = newSession()
   const custom = (content: unknown, display: boolean) => ({
     type: 'message_end',
@@ -52,7 +52,14 @@ test('PiAcpSession: shows custom messages an extension asks pi to display', asyn
   )
   proc.emit(custom('hidden', false))
   await new Promise(resolve => setImmediate(resolve))
-  assert.deepEqual(messageText(conn), ['\n\npong\n\n', '\n\npong again\n\n'])
+  // Shown as blocks (see session-extension-messages.test.ts), not as agent text.
+  assert.deepEqual(messageText(conn), [])
+  const bodies = conn.updates.flatMap(({ update }) =>
+    update.sessionUpdate === 'tool_call_update'
+      ? (update.content ?? []).flatMap(c => (c.type === 'content' && c.content.type === 'text' ? [c.content.text] : []))
+      : []
+  )
+  assert.deepEqual(bodies, ['pong', 'pong again'])
 })
 
 test('PiAcpSession: shows extension errors, naming a failed command or skill', async () => {

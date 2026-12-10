@@ -32,7 +32,12 @@ import {
   isBashTool
 } from './translate/bash.js'
 import { toolResultToText } from './translate/pi-tools.js'
-import { displayedCustomMessageText, isSavedCustomMessage } from './translate/pi-messages.js'
+import { isSavedCustomMessage } from './translate/pi-messages.js'
+import {
+  extensionBlockForEntry,
+  extensionBlockForMessage,
+  extensionBlockUpdates
+} from './translate/extension-messages.js'
 
 type SessionCreateParams = {
   cwd: string
@@ -649,10 +654,16 @@ export class PiAcpSession {
     this.announced = true
     this.sendStartupInfoIfPending()
     const replayed = [...replayedHistory]
+    // A custom message's block is several updates; drop them all once the history replayed it.
+    const alreadyReplayed = new Set<unknown>()
     for (const { update, customMessage } of this.heldUpdates.splice(0)) {
+      if (customMessage && alreadyReplayed.has(customMessage)) continue
       const saved = customMessage ? replayed.findIndex(m => isSavedCustomMessage(m, customMessage)) : -1
       if (saved === -1) this.emitImmediate(update)
-      else replayed.splice(saved, 1)
+      else {
+        replayed.splice(saved, 1)
+        alreadyReplayed.add(customMessage)
+      }
     }
     this.announcedSignal.resolve()
   }
@@ -984,10 +995,9 @@ export class PiAcpSession {
         this.usageVersion++
         void this.refreshContextUsage()
         const message = ev.message
-        const customText = displayedCustomMessageText(message)
-        if (customText) {
-          this.emit({ sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: customText } }, message)
-        }
+        // A message an extension shows in the chat, e.g. a stop hook's at `agent_before_settle`.
+        const block = extensionBlockForMessage(message, `live-${Date.now()}`)
+        for (const update of block ? extensionBlockUpdates(block) : []) this.emit(update, message)
         if (
           !this.pendingTurn ||
           this.pendingTurn.piSettled ||
@@ -1002,6 +1012,13 @@ export class PiAcpSession {
         if (reason === 'error') this.pendingTurn.error = toPromptError(stringProp(message, 'errorMessage'))
         else if (reason === 'aborted') this.cancelRequested = true
         else if (reason) this.pendingTurn.error = undefined
+        break
+      }
+
+      case 'entry_appended': {
+        // A `custom` entry an extension shows without adding it to the model's context.
+        const block = extensionBlockForEntry((ev as any).entry)
+        if (block) for (const update of extensionBlockUpdates(block)) this.emit(update)
         break
       }
 

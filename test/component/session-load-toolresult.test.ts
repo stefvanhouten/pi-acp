@@ -158,15 +158,23 @@ test('PiAcpAgent: loadSession replays custom messages an extension displayed, in
 
   const chunks = conn.updates
     .map(u => u.update)
-    .flatMap(u =>
-      (u.sessionUpdate === 'user_message_chunk' || u.sessionUpdate === 'agent_message_chunk') &&
-      u.content.type === 'text'
-        ? [`${u.sessionUpdate}:${u.content.text}`]
-        : []
-    )
+    .flatMap(u => {
+      if (
+        (u.sessionUpdate === 'user_message_chunk' || u.sessionUpdate === 'agent_message_chunk') &&
+        u.content.type === 'text'
+      )
+        return [`${u.sessionUpdate}:${u.content.text}`]
+      if (u.sessionUpdate === 'tool_call') return [`tool_call:${u.toolCallId}:${u.title}`]
+      if (u.sessionUpdate === 'tool_call_update')
+        return (u.content ?? []).flatMap(c =>
+          c.type === 'content' && c.content.type === 'text' ? [`tool_call_update:${c.content.text}`] : []
+        )
+      return []
+    })
   assert.deepEqual(chunks, [
     'user_message_chunk:/ping abc',
-    'agent_message_chunk:\n\npong abc\n\n',
+    'tool_call:pi-extension-replay-1:ping',
+    'tool_call_update:pong abc',
     'agent_message_chunk:done'
   ])
 })

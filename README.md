@@ -192,7 +192,8 @@ Other built-in commands:
 
 - **Commands** appear in the slash command menu with an optional arguments field.
 - **Tools** an extension registers show as tool calls, like pi's own tools.
-- **Messages** an extension sends with `display: true` appear in the chat, including ones sent at session start. `ctx.ui.notify` messages and extension errors appear in the chat too.
+- **Messages** an extension sends with `display: true` (for example a stop hook at `agent_before_settle` sending the agent back) appear in the chat as a completed tool call of kind `other`, titled after its `customType`, live, at session start and when a session is loaded. `details.acp` (`{ title?, status?: 'completed' | 'failed' }`) overrides the title and status. `ctx.ui.notify` messages and extension errors appear in the chat as text.
+- **Custom entries** (`pi.appendEntry`) whose `data.acp` has a `text` (`{ title?, status?, text }`) are shown the same way while the session runs. They never reach the model, so they suit status like "check passed"; pi does not replay custom entries on load.
 - **Dialogs**: `ctx.ui.select` and `ctx.ui.confirm` open a permission-style prompt. `ctx.ui.input` and `ctx.ui.editor` are not supported yet and are cancelled with a message in the chat.
 - **Custom UI** (`ctx.ui.custom`, e.g. an interactive picker) is terminal-only: pi's RPC mode returns nothing, so the extension sees it as cancelled. Pass arguments instead when the command accepts them, e.g. `/review uncommitted` rather than `/review`.
 - **Status line, widgets, header, footer, terminal title and editor text** are ignored.
