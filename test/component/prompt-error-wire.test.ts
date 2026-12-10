@@ -1,10 +1,10 @@
 import test, { type TestContext } from 'node:test'
 import assert from 'node:assert/strict'
-import { AgentSideConnection, ClientSideConnection, ndJsonStream } from '@agentclientprotocol/sdk'
-import { PiAcpAgent } from '../../src/acp/agent.js'
+import { client, methods, ndJsonStream, PROTOCOL_VERSION } from '@agentclientprotocol/sdk/unstable'
+import { createPiAcpApp } from '../../src/acp/app.js'
 import { PiAcpSession, SessionManager } from '../../src/acp/session.js'
 import type { PiRpcProcess } from '../../src/pi-rpc/process.js'
-import { FakeAgentSideConnection, FakePiRpcProcess } from '../helpers/fakes.js'
+import { FakeAgentSideConnection, FakePiRpcProcess, asAgentConn } from '../helpers/fakes.js'
 import { getAuthMethods } from '../../src/acp/auth.js'
 
 function setup(t: TestContext, proc = new FakePiRpcProcess()) {
@@ -18,25 +18,32 @@ function setup(t: TestContext, proc = new FakePiRpcProcess()) {
       t.after(() => controller.terminate())
     }
   })
+  // The session reports its updates straight to the observer; the prompt
+  // response (and its error) travels over the wire.
   const observer = new FakeAgentSideConnection()
-  const client = new ClientSideConnection(() => observer, ndJsonStream(clientToAgent.writable, agentToClient.readable))
-  new AgentSideConnection(
-    conn => {
-      const session = new PiAcpSession({
-        sessionId: 'errors',
-        cwd: process.cwd(),
-        mcpServers: [],
-        proc: proc as unknown as PiRpcProcess,
-        conn
-      })
-      t.after(() => session.dispose())
-      t.mock.method(SessionManager.prototype, 'maybeGet', () => session)
-      return new PiAcpAgent(conn)
-    },
-    ndJsonStream(agentToClient.writable, clientToAgent.readable)
-  )
+  const session = new PiAcpSession({
+    sessionId: 'errors',
+    cwd: process.cwd(),
+    mcpServers: [],
+    proc: proc as unknown as PiRpcProcess,
+    conn: asAgentConn(observer)
+  })
+  t.after(() => session.dispose())
+  t.mock.method(SessionManager.prototype, 'maybeGet', () => session)
 
-  const prompt = (text: string) => client.prompt({ sessionId: 'errors', prompt: [{ type: 'text', text }] })
+  const piAcp = createPiAcpApp()
+  t.after(() => piAcp.dispose())
+  piAcp.app.connect(ndJsonStream(agentToClient.writable, clientToAgent.readable))
+  const conn = client({ name: 'test' }).connect(ndJsonStream(clientToAgent.writable, agentToClient.readable))
+
+  const initialized = conn.agent.request(methods.agent.initialize, {
+    protocolVersion: PROTOCOL_VERSION,
+    clientCapabilities: {}
+  })
+  const prompt = async (text: string) => {
+    await initialized
+    return conn.agent.request(methods.agent.session.prompt, { sessionId: 'errors', prompt: [{ type: 'text', text }] })
+  }
   const texts = () =>
     observer.updates.flatMap(({ update }) =>
       update.sessionUpdate === 'agent_message_chunk' && update.content.type === 'text' ? [update.content.text] : []
